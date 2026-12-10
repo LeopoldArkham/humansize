@@ -207,3 +207,37 @@ fn padding() {
 
 //     assert_eq!(formatted_no_alloc, " 1 kB");
 // }
+
+#[test]
+fn thousands_separator_rounds_carry_into_integer_part() {
+    // Rounding the fraction has to carry into the integer part, the same way the
+    // standard formatting path does: 1999 bytes is 1.999 kB, which rounds to 2.00 kB.
+    const OPTIONS: FormatSizeOptions =
+        FormatSizeOptions::from(DECIMAL).thousands_separator(Some(','));
+    assert_eq!(format_size(1999u32, OPTIONS), "2.00 kB");
+    assert_eq!(format_size(999_999u32, OPTIONS), "1,000.00 kB");
+    assert_eq!(format_size(1_999_999u32, OPTIONS), "2.00 MB");
+    assert_eq!(format_size(9_999_999_999u64, OPTIONS), "10.00 GB");
+
+    const BINARY_OPTIONS: FormatSizeOptions =
+        FormatSizeOptions::from(BINARY).thousands_separator(Some(','));
+    assert_eq!(format_size(1_048_575u32, BINARY_OPTIONS), "1,024.00 KiB");
+}
+
+#[test]
+fn thousands_separator_keeps_fraction_of_negative_sizes() {
+    const OPTIONS: FormatSizeOptions =
+        FormatSizeOptions::from(DECIMAL).thousands_separator(Some(','));
+    assert_eq!(format_size_i(-1500i32, OPTIONS), "-1.50 kB");
+    assert_eq!(format_size_i(-1_500_000i32, OPTIONS), "-1.50 MB");
+    assert_eq!(format_size_i(-12_345_678i32, OPTIONS), "-12.35 MB");
+}
+
+#[test]
+fn thousands_separator_handles_non_finite_sizes() {
+    const OPTIONS: FormatSizeOptions =
+        FormatSizeOptions::from(DECIMAL).thousands_separator(Some(','));
+    assert_eq!(format_size_i(f64::INFINITY, OPTIONS), "inf YB");
+    assert_eq!(format_size_i(f64::NEG_INFINITY, OPTIONS), "-inf YB");
+    assert_eq!(format_size_i(f64::NAN, OPTIONS), "NaN B");
+}

@@ -64,14 +64,31 @@ impl<T: ToF64, O: AsRef<FormatSizeOptions>> core::fmt::Display for ISizeFormatte
 
         let space = if opts.space_after_value { " " } else { "" };
 
-        if let Some(sep) = opts.thousands_separator {
+        // The manual thousands-separator formatting below only handles finite values:
+        // a non-finite size never terminates its integer loop. Fall through to the
+        // standard formatting path for those, as if no separator had been requested.
+        if let Some(sep) = opts.thousands_separator.filter(|_| size.is_finite()) {
             let mut buffer = [0u8; 100];
 
             let mut cursor = buffer.len();
             let is_negative = size.is_sign_negative();
 
-            // Handle the fractional part
-            let mut fraction = round(fpart * pow(10f64, places as f64)) as u64;
+            // Handle the fractional part. `fpart` carries the sign of `size`, so take its
+            // magnitude: casting a negative value to `u64` saturates to 0 and would drop
+            // the fraction of every negative size.
+            let rounding_scale = pow(10f64, places as f64);
+            let mut fraction = round(fabs(fpart) * rounding_scale);
+            let mut integer_part = fabs(ipart);
+
+            // Rounding the fraction can carry into the integer part (1.999 with two
+            // decimal places rounds to 2.00, not 1.00), so move the carry across before
+            // printing the digits.
+            if fraction >= rounding_scale {
+                fraction -= rounding_scale;
+                integer_part += 1.0;
+            }
+
+            let mut fraction = fraction as u64;
             for _ in 0..places {
                 if cursor == 0 {
                     panic!("Buffer too small!");
@@ -90,7 +107,6 @@ impl<T: ToF64, O: AsRef<FormatSizeOptions>> core::fmt::Display for ISizeFormatte
             }
 
             // Handle the integer part
-            let mut integer_part = fabs(ipart);
             let mut digit_count = 0;
             loop {
                 if cursor == 0 {
